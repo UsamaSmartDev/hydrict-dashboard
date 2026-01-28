@@ -4,28 +4,379 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hydrict Sales Dashboard</title>
-    
-    <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+    <div id="root"></div>
     
-    <!-- React & ReactDOM -->
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-    
-    <!-- Recharts -->
-    <script src="https://unpkg.com/recharts@2.5.0/dist/Recharts.js"></script>
-    
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@0.263.1/dist/umd/lucide.min.js"></script>
-    
-    <!-- PapaParse for CSV -->
-    <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
-    
-    <!-- SheetJS for Excel -->
+    <script src="https://unpkg.com/recharts@2/dist/Recharts.js"></script>
+    <script src="https://unpkg.com/papaparse@5/papaparse.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
     
+    <script>
+    // Wait for all libraries to load
+    window.addEventListener('load', function() {
+        console.log('Libraries loading...');
+        console.log('React available:', typeof React !== 'undefined');
+        console.log('ReactDOM available:', typeof ReactDOM !== 'undefined');
+        
+        // Give libraries time to load
+        setTimeout(function() {
+            if (typeof React === 'undefined' || typeof ReactDOM === 'undefined') {
+                document.getElementById('root').innerHTML = 
+                    '<div style="padding: 40px; text-align: center; font-family: sans-serif;">' +
+                    '<h1 style="color: red;">Error Loading Dashboard</h1>' +
+                    '<p>Required libraries failed to load. Please check your internet connection.</p>' +
+                    '<p>Trying to load React: ' + (typeof React !== 'undefined' ? 'SUCCESS' : 'FAILED') + '</p>' +
+                    '<p>Trying to load ReactDOM: ' + (typeof ReactDOM !== 'undefined' ? 'SUCCESS' : 'FAILED') + '</p>' +
+                    '</div>';
+                return;
+            }
+            
+            // If libraries loaded, initialize app
+            var h = React.createElement;
+            var useState = React.useState;
+            var useEffect = React.useEffect;
+            
+            // Storage wrapper
+            var storage = {
+                get: function(key) {
+                    try {
+                        var val = localStorage.getItem(key);
+                        return Promise.resolve(val ? { key: key, value: val } : null);
+                    } catch(e) { 
+                        return Promise.resolve(null); 
+                    }
+                },
+                set: function(key, value) {
+                    try {
+                        localStorage.setItem(key, value);
+                        return Promise.resolve({ key: key, value: value });
+                    } catch(e) { 
+                        return Promise.resolve(null); 
+                    }
+                },
+                delete: function(key) {
+                    try {
+                        localStorage.removeItem(key);
+                        return Promise.resolve({ key: key, deleted: true });
+                    } catch(e) { 
+                        return Promise.resolve(null); 
+                    }
+                }
+            };
+            window.storage = storage;
+            
+            // Icon helper
+            function createIcon(pathD, size) {
+                return h('svg', {
+                    xmlns: 'http://www.w3.org/2000/svg',
+                    width: size || 24,
+                    height: size || 24,
+                    viewBox: '0 0 24 24',
+                    fill: 'none',
+                    stroke: 'currentColor',
+                    strokeWidth: 2,
+                    strokeLinecap: 'round',
+                    strokeLinejoin: 'round'
+                }, h('path', { d: pathD }));
+            }
+            
+            // Main Dashboard Component
+            function HydrictDashboard() {
+                var notificationState = useState({ show: false, type: 'info', message: '' });
+                var notification = notificationState[0];
+                var setNotification = notificationState[1];
+                
+                var dataState = useState({ grossSales: [], orders: [], adSpend: [], settlements: [] });
+                var data = dataState[0];
+                var setData = dataState[1];
+                
+                var cogsState = useState([]);
+                var productCOGS = cogsState[0];
+                var setProductCOGS = cogsState[1];
+                
+                var expensesState = useState([]);
+                var extraExpenses = expensesState[0];
+                var setExtraExpenses = expensesState[1];
+                
+                var filesState = useState({ shopifyGross: null, shopifyOrders: null, meta: null });
+                var files = filesState[0];
+                var setFiles = filesState[1];
+                
+                var settlementsState = useState([]);
+                var settlementFiles = settlementsState[0];
+                var setSettlementFiles = settlementsState[1];
+                
+                var modalState = useState({ cogs: false, expenses: false });
+                var modals = modalState[0];
+                var setModals = modalState[1];
+                
+                function showNotification(type, message) {
+                    setNotification({ show: true, type: type, message: message });
+                    setTimeout(function() {
+                        setNotification({ show: false, type: '', message: '' });
+                    }, 5000);
+                }
+                
+                // Load data on mount
+                useEffect(function() {
+                    storage.get('hydrict-dashboard-v4').then(function(stored) {
+                        if (stored && stored.value) {
+                            try {
+                                var parsed = JSON.parse(stored.value);
+                                setData(parsed.data || { grossSales: [], orders: [], adSpend: [], settlements: [] });
+                                setProductCOGS(parsed.productCOGS || []);
+                                setExtraExpenses(parsed.extraExpenses || []);
+                                showNotification('success', 'Data loaded from storage');
+                            } catch(e) {
+                                console.error('Error loading data:', e);
+                            }
+                        }
+                    });
+                }, []);
+                
+                // Save data when it changes
+                useEffect(function() {
+                    if (data.grossSales.length > 0 || productCOGS.length > 0 || extraExpenses.length > 0) {
+                        storage.set('hydrict-dashboard-v4', JSON.stringify({
+                            data: data,
+                            productCOGS: productCOGS,
+                            extraExpenses: extraExpenses
+                        }));
+                    }
+                }, [data, productCOGS, extraExpenses]);
+                
+                // File upload handler
+                function handleFileUpload(event, fileType) {
+                    var file = event.target.files[0];
+                    if (!file) return;
+                    
+                    showNotification('info', 'Processing ' + file.name + '...');
+                    
+                    if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+                        if (typeof XLSX === 'undefined') {
+                            showNotification('error', 'Excel support not loaded yet');
+                            return;
+                        }
+                        
+                        var reader = new FileReader();
+                        reader.onload = function(e) {
+                            try {
+                                var data = new Uint8Array(e.target.result);
+                                var workbook = XLSX.read(data, { type: 'array' });
+                                var firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                                var parsed = XLSX.utils.sheet_to_json(firstSheet);
+                                
+                                var newFiles = Object.assign({}, files);
+                                newFiles[fileType] = file.name;
+                                setFiles(newFiles);
+                                
+                                processFileData(fileType, parsed);
+                                showNotification('success', file.name + ' uploaded (' + parsed.length + ' rows)');
+                            } catch(err) {
+                                showNotification('error', 'Error: ' + err.message);
+                            }
+                        };
+                        reader.readAsArrayBuffer(file);
+                    } else {
+                        Papa.parse(file, {
+                            header: true,
+                            skipEmptyLines: true,
+                            complete: function(results) {
+                                var newFiles = Object.assign({}, files);
+                                newFiles[fileType] = file.name;
+                                setFiles(newFiles);
+                                
+                                processFileData(fileType, results.data);
+                                showNotification('success', file.name + ' uploaded (' + results.data.length + ' rows)');
+                            },
+                            error: function(err) {
+                                showNotification('error', 'Error: ' + err.message);
+                            }
+                        });
+                    }
+                }
+                
+                function processFileData(fileType, parsed) {
+                    var newData = Object.assign({}, data);
+                    if (fileType === 'shopifyGross') newData.grossSales = parsed;
+                    else if (fileType === 'shopifyOrders') newData.orders = parsed;
+                    else if (fileType === 'meta') newData.adSpend = parsed;
+                    setData(newData);
+                }
+                
+                // Render
+                return h('div', {
+                    className: 'min-h-screen bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900 p-4 md:p-6',
+                    style: { minHeight: '100vh' }
+                },
+                    // Notification
+                    notification.show && h('div', {
+                        className: 'fixed top-4 left-1/2 z-50',
+                        style: { 
+                            transform: 'translateX(-50%)',
+                            animation: 'fadeInDown 0.3s ease-out'
+                        }
+                    },
+                        h('div', {
+                            className: 'flex items-center gap-3 px-6 py-4 rounded-xl shadow-2xl text-white',
+                            style: {
+                                backgroundColor: notification.type === 'success' ? '#10b981' :
+                                              notification.type === 'error' ? '#ef4444' : '#3b82f6'
+                            }
+                        },
+                            h('span', { className: 'font-semibold' }, notification.message),
+                            h('button', {
+                                onClick: function() { setNotification({ show: false, type: '', message: '' }); },
+                                className: 'ml-4 hover:bg-white/20 p-1 rounded'
+                            }, '×')
+                        )
+                    ),
+                    
+                    // Main content
+                    h('div', { className: 'max-w-7xl mx-auto' },
+                        // Header
+                        h('div', { 
+                            className: 'bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl p-6 mb-6 border border-blue-100'
+                        },
+                            h('h1', {
+                                className: 'text-3xl md:text-4xl font-bold mb-2',
+                                style: {
+                                    background: 'linear-gradient(to right, #2563eb, #4f46e5)',
+                                    WebkitBackgroundClip: 'text',
+                                    WebkitTextFillColor: 'transparent',
+                                    backgroundClip: 'text'
+                                }
+                            }, 'Hydrict Sales Dashboard'),
+                            h('p', { className: 'text-gray-600' }, 'Comprehensive Analytics & Insights'),
+                            h('div', { className: 'mt-4 flex gap-3 flex-wrap' },
+                                h('button', {
+                                    onClick: function() { setModals({ cogs: true, expenses: false }); },
+                                    className: 'px-4 py-2 bg-orange-600 text-white rounded-xl hover:bg-orange-700 transition'
+                                }, 'Manage COGS'),
+                                h('button', {
+                                    onClick: function() { setModals({ cogs: false, expenses: true }); },
+                                    className: 'px-4 py-2 bg-purple-600 text-white rounded-xl hover:bg-purple-700 transition'
+                                }, 'Expenses'),
+                                h('button', {
+                                    className: 'px-4 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition'
+                                }, 'Filters')
+                            )
+                        ),
+                        
+                        // Upload section
+                        h('div', { className: 'grid grid-cols-1 md:grid-cols-3 gap-4 mb-6' },
+                            // Shopify Gross Sales
+                            h('div', { className: 'bg-white/95 rounded-2xl shadow-lg p-4 border border-blue-100' },
+                                h('h3', { className: 'font-semibold text-gray-800 mb-3' }, 'Shopify Gross Sales'),
+                                h('label', {
+                                    className: 'flex flex-col items-center gap-2 p-4 border-2 border-dashed border-blue-300 rounded-xl cursor-pointer hover:bg-blue-50'
+                                },
+                                    createIcon('M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12', 24),
+                                    h('span', { className: 'text-xs text-gray-600 text-center' }, 
+                                        files.shopifyGross || 'Upload CSV'
+                                    ),
+                                    h('input', {
+                                        type: 'file',
+                                        accept: '.csv',
+                                        onChange: function(e) { handleFileUpload(e, 'shopifyGross'); },
+                                        style: { display: 'none' }
+                                    })
+                                )
+                            ),
+                            
+                            // Shopify Orders
+                            h('div', { className: 'bg-white/95 rounded-2xl shadow-lg p-4 border border-green-100' },
+                                h('h3', { className: 'font-semibold text-gray-800 mb-3' }, 'Shopify Orders'),
+                                h('label', {
+                                    className: 'flex flex-col items-center gap-2 p-4 border-2 border-dashed border-green-300 rounded-xl cursor-pointer hover:bg-green-50'
+                                },
+                                    createIcon('M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12', 24),
+                                    h('span', { className: 'text-xs text-gray-600 text-center' }, 
+                                        files.shopifyOrders || 'Upload CSV'
+                                    ),
+                                    h('input', {
+                                        type: 'file',
+                                        accept: '.csv',
+                                        onChange: function(e) { handleFileUpload(e, 'shopifyOrders'); },
+                                        style: { display: 'none' }
+                                    })
+                                )
+                            ),
+                            
+                            // Meta Ads
+                            h('div', { className: 'bg-white/95 rounded-2xl shadow-lg p-4 border border-purple-100' },
+                                h('h3', { className: 'font-semibold text-gray-800 mb-3' }, 'Meta Ads Spend'),
+                                h('label', {
+                                    className: 'flex flex-col items-center gap-2 p-4 border-2 border-dashed border-purple-300 rounded-xl cursor-pointer hover:bg-purple-50'
+                                },
+                                    createIcon('M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12', 24),
+                                    h('span', { className: 'text-xs text-gray-600 text-center' }, 
+                                        files.meta || 'Upload Excel/CSV'
+                                    ),
+                                    h('input', {
+                                        type: 'file',
+                                        accept: '.xlsx,.xls,.csv',
+                                        onChange: function(e) { handleFileUpload(e, 'meta'); },
+                                        style: { display: 'none' }
+                                    })
+                                )
+                            )
+                        ),
+                        
+                        // Status info
+                        h('div', { className: 'bg-white/95 rounded-2xl shadow-lg p-6 text-center' },
+                            h('p', { className: 'text-lg font-semibold text-gray-800 mb-2' }, 
+                                '✅ Dashboard Loaded Successfully!'
+                            ),
+                            h('p', { className: 'text-gray-600 mb-4' },
+                                'Upload your files above to start analyzing your data.'
+                            ),
+                            h('div', { className: 'grid grid-cols-2 md:grid-cols-4 gap-4 mt-6' },
+                                h('div', { className: 'p-4 bg-blue-50 rounded-xl' },
+                                    h('p', { className: 'text-sm text-gray-600' }, 'Gross Sales'),
+                                    h('p', { className: 'text-2xl font-bold text-blue-600' }, 
+                                        data.grossSales.length
+                                    )
+                                ),
+                                h('div', { className: 'p-4 bg-green-50 rounded-xl' },
+                                    h('p', { className: 'text-sm text-gray-600' }, 'Orders'),
+                                    h('p', { className: 'text-2xl font-bold text-green-600' }, 
+                                        data.orders.length
+                                    )
+                                ),
+                                h('div', { className: 'p-4 bg-purple-50 rounded-xl' },
+                                    h('p', { className: 'text-sm text-gray-600' }, 'Ad Spend'),
+                                    h('p', { className: 'text-2xl font-bold text-purple-600' }, 
+                                        data.adSpend.length
+                                    )
+                                ),
+                                h('div', { className: 'p-4 bg-orange-50 rounded-xl' },
+                                    h('p', { className: 'text-sm text-gray-600' }, 'COGS Items'),
+                                    h('p', { className: 'text-2xl font-bold text-orange-600' }, 
+                                        productCOGS.length
+                                    )
+                                )
+                            )
+                        )
+                    )
+                );
+            }
+            
+            // Render
+            var root = ReactDOM.createRoot(document.getElementById('root'));
+            root.render(h(HydrictDashboard));
+            
+            console.log('Dashboard rendered successfully!');
+        }, 500); // Wait 500ms for all libraries to load
+    });
+    </script>
+    
     <style>
-        @keyframes fade-in-down {
+        @keyframes fadeInDown {
             from {
                 opacity: 0;
                 transform: translate(-50%, -20px);
@@ -35,575 +386,6 @@
                 transform: translate(-50%, 0);
             }
         }
-        .animate-fade-in-down {
-            animation: fade-in-down 0.3s ease-out;
-        }
-        
-        /* Custom scrollbar */
-        ::-webkit-scrollbar {
-            width: 10px;
-            height: 10px;
-        }
-        ::-webkit-scrollbar-track {
-            background: #f1f5f9;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #94a3b8;
-            border-radius: 5px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: #64748b;
-        }
     </style>
-</head>
-<body>
-    <div id="root"></div>
-
-    <script type="text/babel">
-        const { useState, useEffect } = React;
-        const { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ComposedChart, Area } = Recharts;
-        const { Upload, DollarSign, TrendingUp, Package, ShoppingCart, Download, Filter, X, RefreshCw, AlertCircle, Plus, Trash2, Edit, Save, Settings, CheckCircle, XCircle } = lucide;
-
-        // Simple localStorage wrapper to mimic window.storage
-        const storage = {
-            get: (key) => {
-                try {
-                    const value = localStorage.getItem(key);
-                    return Promise.resolve(value ? { key, value } : null);
-                } catch (error) {
-                    return Promise.resolve(null);
-                }
-            },
-            set: (key, value) => {
-                try {
-                    localStorage.setItem(key, value);
-                    return Promise.resolve({ key, value });
-                } catch (error) {
-                    return Promise.resolve(null);
-                }
-            },
-            delete: (key) => {
-                try {
-                    localStorage.removeItem(key);
-                    return Promise.resolve({ key, deleted: true });
-                } catch (error) {
-                    return Promise.resolve(null);
-                }
-            }
-        };
-
-        // Make storage available globally
-        if (!window.storage) {
-            window.storage = storage;
-        }
-
-        const Icon = ({ icon: IconComponent, size = 24, ...props }) => {
-            return React.createElement(IconComponent, { size, ...props });
-        };
-
-        const HydrictDashboard = () => {
-            // All your existing state and logic here
-            const [files, setFiles] = useState({
-                shopifyGross: null,
-                shopifyOrders: null,
-                meta: null
-            });
-            
-            const [settlementFiles, setSettlementFiles] = useState([]);
-            const [productCOGS, setProductCOGS] = useState([]);
-            const [extraExpenses, setExtraExpenses] = useState([]);
-            const [showCOGSModal, setShowCOGSModal] = useState(false);
-            const [showExpensesModal, setShowExpensesModal] = useState(false);
-            const [editingCOG, setEditingCOG] = useState({ product: '', cog: '' });
-            const [editingExpense, setEditingExpense] = useState({ name: '', amount: '', category: 'Tools' });
-            
-            const [data, setData] = useState({
-                grossSales: [],
-                orders: [],
-                adSpend: [],
-                settlements: []
-            });
-            
-            const [filters, setFilters] = useState({
-                dateFrom: '',
-                dateTo: ''
-            });
-            
-            const [showFilters, setShowFilters] = useState(false);
-            const [processedData, setProcessedData] = useState(null);
-            const [notification, setNotification] = useState({ show: false, type: 'info', message: '' });
-
-            const showNotification = (type, message) => {
-                setNotification({ show: true, type, message });
-                setTimeout(() => {
-                    setNotification({ show: false, type: '', message: '' });
-                }, 5000);
-            };
-
-            // Load data from storage
-            useEffect(() => {
-                const loadStoredData = async () => {
-                    try {
-                        const stored = await storage.get('hydrict-dashboard-v4');
-                        if (stored && stored.value) {
-                            const parsed = JSON.parse(stored.value);
-                            setData(parsed.data || parsed);
-                            setProductCOGS(parsed.productCOGS || []);
-                            setExtraExpenses(parsed.extraExpenses || []);
-                            showNotification('success', 'Previous data loaded');
-                        }
-                    } catch (error) {
-                        console.log('No stored data found');
-                    }
-                };
-                loadStoredData();
-            }, []);
-
-            // Save data to storage
-            useEffect(() => {
-                const saveData = async () => {
-                    if (data.grossSales.length > 0 || productCOGS.length > 0 || extraExpenses.length > 0) {
-                        try {
-                            await storage.set('hydrict-dashboard-v4', JSON.stringify({
-                                data,
-                                productCOGS,
-                                extraExpenses
-                            }));
-                        } catch (error) {
-                            console.error('Error saving data:', error);
-                        }
-                    }
-                };
-                saveData();
-            }, [data, productCOGS, extraExpenses]);
-
-            const handleFileUpload = async (event, fileType) => {
-                const file = event.target.files[0];
-                if (!file) return;
-
-                showNotification('info', `Processing ${file.name}...`);
-
-                if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
-                    const reader = new FileReader();
-                    reader.onload = async (e) => {
-                        try {
-                            const data = new Uint8Array(e.target.result);
-                            const workbook = XLSX.read(data, { type: 'array' });
-                            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                            const parsed = XLSX.utils.sheet_to_json(firstSheet);
-                            
-                            setFiles(prev => ({ ...prev, [fileType]: file.name }));
-                            processFileData(fileType, parsed);
-                            showNotification('success', `${file.name} uploaded (${parsed.length} rows)`);
-                        } catch (error) {
-                            showNotification('error', `Error: ${error.message}`);
-                        }
-                    };
-                    reader.readAsArrayBuffer(file);
-                } else {
-                    Papa.parse(file, {
-                        header: true,
-                        skipEmptyLines: true,
-                        complete: (results) => {
-                            setFiles(prev => ({ ...prev, [fileType]: file.name }));
-                            processFileData(fileType, results.data);
-                            showNotification('success', `${file.name} uploaded (${results.data.length} rows)`);
-                        },
-                        error: (error) => {
-                            showNotification('error', `Error: ${error.message}`);
-                        }
-                    });
-                }
-            };
-
-            const handleSettlementUpload = (event) => {
-                const file = event.target.files[0];
-                if (!file) return;
-
-                showNotification('info', `Processing ${file.name}...`);
-
-                Papa.parse(file, {
-                    header: true,
-                    skipEmptyLines: true,
-                    complete: (results) => {
-                        setSettlementFiles(prev => [...prev, file.name]);
-                        setData(prev => ({ 
-                            ...prev, 
-                            settlements: [...prev.settlements, ...results.data] 
-                        }));
-                        showNotification('success', `${file.name} uploaded (${results.data.length} rows)`);
-                    },
-                    error: (error) => {
-                        showNotification('error', `Error: ${error.message}`);
-                    }
-                });
-            };
-
-            const processFileData = (fileType, parsed) => {
-                switch(fileType) {
-                    case 'shopifyGross':
-                        setData(prev => ({ ...prev, grossSales: parsed }));
-                        break;
-                    case 'shopifyOrders':
-                        setData(prev => ({ ...prev, orders: parsed }));
-                        break;
-                    case 'meta':
-                        setData(prev => ({ ...prev, adSpend: parsed }));
-                        break;
-                }
-            };
-
-            const addOrUpdateCOG = () => {
-                if (!editingCOG.product || !editingCOG.cog) {
-                    showNotification('error', 'Please enter both product name and COG');
-                    return;
-                }
-
-                const existing = productCOGS.findIndex(p => p.product === editingCOG.product);
-                if (existing >= 0) {
-                    const updated = [...productCOGS];
-                    updated[existing] = { product: editingCOG.product, cog: parseFloat(editingCOG.cog) };
-                    setProductCOGS(updated);
-                } else {
-                    setProductCOGS([...productCOGS, { product: editingCOG.product, cog: parseFloat(editingCOG.cog) }]);
-                }
-                
-                setEditingCOG({ product: '', cog: '' });
-                showNotification('success', `COGS updated for ${editingCOG.product}`);
-            };
-
-            const deleteCOG = (product) => {
-                setProductCOGS(productCOGS.filter(p => p.product !== product));
-                showNotification('success', `Removed COGS for ${product}`);
-            };
-
-            const addExpense = () => {
-                if (!editingExpense.name || !editingExpense.amount) {
-                    showNotification('error', 'Please enter expense name and amount');
-                    return;
-                }
-
-                setExtraExpenses([...extraExpenses, {
-                    id: Date.now(),
-                    name: editingExpense.name,
-                    amount: parseFloat(editingExpense.amount),
-                    category: editingExpense.category
-                }]);
-                
-                setEditingExpense({ name: '', amount: '', category: 'Tools' });
-                showNotification('success', `Added expense: ${editingExpense.name}`);
-            };
-
-            const deleteExpense = (id) => {
-                const expense = extraExpenses.find(e => e.id === id);
-                setExtraExpenses(extraExpenses.filter(e => e.id !== id));
-                showNotification('success', `Deleted expense: ${expense?.name || 'Unknown'}`);
-            };
-
-            const processData = () => {
-                if (data.grossSales.length === 0 && data.orders.length === 0) return null;
-
-                const salesByDate = {};
-                data.grossSales.forEach(row => {
-                    const day = row['Day'] || row['day'];
-                    const grossSales = parseFloat(row['Gross sales'] || row['gross sales'] || 0);
-                    
-                    if (day && grossSales >= 0) {
-                        salesByDate[day] = { date: day, revenue: grossSales };
-                    }
-                });
-
-                const ordersByDate = {};
-                data.orders.forEach(row => {
-                    const day = row['Day'] || row['day'];
-                    const orders = parseInt(row['Orders'] || row['orders'] || 0);
-                    const aov = parseFloat(row['Average order value'] || 0);
-                    
-                    if (day) {
-                        ordersByDate[day] = { orderCount: orders, aov: aov };
-                    }
-                });
-
-                const adSpendByDate = {};
-                let totalAdSpend = 0;
-                
-                data.adSpend.forEach(row => {
-                    const spend = parseFloat(
-                        row['Amount spent (PKR)'] || 
-                        row['Amount Spent (PKR)'] || 
-                        row['Amount spent'] || 
-                        row['Spend'] || 
-                        row['Cost'] || 
-                        0
-                    );
-                    
-                    const reportingStarts = 
-                        row['Reporting starts'] || 
-                        row['Reporting Starts'] || 
-                        row['Date'] || 
-                        row['date'];
-                    
-                    totalAdSpend += spend;
-                    
-                    if (reportingStarts) {
-                        const dateStr = String(reportingStarts).split(' ')[0].split('T')[0];
-                        if (!adSpendByDate[dateStr]) {
-                            adSpendByDate[dateStr] = 0;
-                        }
-                        adSpendByDate[dateStr] += spend;
-                    }
-                });
-
-                let totalSettlementReceived = 0;
-                let totalDeliveredCOD = 0;
-                let totalShippingCharges = 0;
-                let totalDeductions = 0;
-                let totalReturns = 0;
-                
-                const settlementsByDate = {};
-                
-                data.settlements.forEach(settlement => {
-                    const netAmount = parseFloat(settlement['NET_AMOUNT'] || 0);
-                    const codAmount = parseFloat(settlement['COD_AMOUNT'] || 0);
-                    const shippingCharges = parseFloat(settlement['SHIPPING_CHARGES'] || 0);
-                    const deduction = parseFloat(settlement['DEDUCTION (4%)'] || 0);
-                    const status = settlement['STATUS'] || settlement['Status'];
-                    const drDate = settlement['D/R Date'] || settlement['Date'];
-                    
-                    totalSettlementReceived += netAmount;
-                    totalShippingCharges += shippingCharges;
-                    totalDeductions += deduction;
-                    
-                    if (status === 'Delivered') {
-                        totalDeliveredCOD += codAmount;
-                    } else if (status === 'Return') {
-                        totalReturns += 1;
-                    }
-                    
-                    if (drDate) {
-                        const dateStr = String(drDate).split(' ')[0].split('T')[0];
-                        if (!settlementsByDate[dateStr]) {
-                            settlementsByDate[dateStr] = 0;
-                        }
-                        settlementsByDate[dateStr] += netAmount;
-                    }
-                });
-
-                const totalOrders = Object.values(ordersByDate).reduce((sum, d) => sum + d.orderCount, 0);
-                const avgCOG = productCOGS.length > 0 
-                    ? productCOGS.reduce((sum, p) => sum + p.cog, 0) / productCOGS.length 
-                    : 0;
-                const totalCOGS = avgCOG * totalOrders;
-                const totalExtraExpenses = extraExpenses.reduce((sum, e) => sum + e.amount, 0);
-
-                const allDates = new Set([
-                    ...Object.keys(salesByDate),
-                    ...Object.keys(adSpendByDate),
-                    ...Object.keys(settlementsByDate)
-                ]);
-
-                const dailyMetrics = Array.from(allDates).map(date => {
-                    const revenue = salesByDate[date]?.revenue || 0;
-                    const adSpend = adSpendByDate[date] || 0;
-                    const settlement = settlementsByDate[date] || 0;
-                    const orderInfo = ordersByDate[date] || { orderCount: 0, aov: 0 };
-                    
-                    return {
-                        date,
-                        revenue,
-                        adSpend,
-                        settlement,
-                        profit: revenue - adSpend,
-                        orders: orderInfo.orderCount,
-                        aov: orderInfo.aov
-                    };
-                }).sort((a, b) => new Date(a.date) - new Date(b.date));
-
-                const totalRevenue = Object.values(salesByDate).reduce((sum, d) => sum + d.revenue, 0);
-                const grossProfit = totalRevenue - totalCOGS;
-                const netProfit = totalRevenue - totalAdSpend - totalCOGS - totalShippingCharges - totalExtraExpenses;
-                const roas = totalAdSpend > 0 ? (totalRevenue / totalAdSpend).toFixed(2) : 0;
-                const avgOrderValue = totalOrders > 0 ? (totalRevenue / totalOrders).toFixed(2) : 0;
-                const profitMargin = totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(2) : 0;
-
-                return {
-                    kpis: {
-                        totalRevenue: totalRevenue.toFixed(2),
-                        totalAdSpend: totalAdSpend.toFixed(2),
-                        totalCOGS: totalCOGS.toFixed(2),
-                        grossProfit: grossProfit.toFixed(2),
-                        netProfit: netProfit.toFixed(2),
-                        roas,
-                        avgOrderValue,
-                        profitMargin,
-                        totalOrders,
-                        totalSettlementReceived: totalSettlementReceived.toFixed(2),
-                        totalDeliveredCOD: totalDeliveredCOD.toFixed(2),
-                        totalShippingCharges: totalShippingCharges.toFixed(2),
-                        totalDeductions: totalDeductions.toFixed(2),
-                        totalReturns,
-                        totalExtraExpenses: totalExtraExpenses.toFixed(2)
-                    },
-                    dailyMetrics
-                };
-            };
-
-            useEffect(() => {
-                const processed = processData();
-                setProcessedData(processed);
-            }, [data, productCOGS, extraExpenses]);
-
-            const applyFilters = (metrics) => {
-                if (!metrics) return metrics;
-                let filtered = { ...metrics };
-
-                if (filters.dateFrom || filters.dateTo) {
-                    filtered.dailyMetrics = metrics.dailyMetrics.filter(d => {
-                        const date = new Date(d.date);
-                        const from = filters.dateFrom ? new Date(filters.dateFrom) : null;
-                        const to = filters.dateTo ? new Date(filters.dateTo) : null;
-                        
-                        if (from && date < from) return false;
-                        if (to && date > to) return false;
-                        return true;
-                    });
-
-                    const filteredRevenue = filtered.dailyMetrics.reduce((sum, d) => sum + d.revenue, 0);
-                    const filteredAdSpend = filtered.dailyMetrics.reduce((sum, d) => sum + d.adSpend, 0);
-                    const filteredOrders = filtered.dailyMetrics.reduce((sum, d) => sum + d.orders, 0);
-                    const filteredSettlement = filtered.dailyMetrics.reduce((sum, d) => sum + d.settlement, 0);
-
-                    filtered.kpis = {
-                        ...filtered.kpis,
-                        totalRevenue: filteredRevenue.toFixed(2),
-                        totalAdSpend: filteredAdSpend.toFixed(2),
-                        totalSettlementReceived: filteredSettlement.toFixed(2),
-                        roas: filteredAdSpend > 0 ? (filteredRevenue / filteredAdSpend).toFixed(2) : 0,
-                        avgOrderValue: filteredOrders > 0 ? (filteredRevenue / filteredOrders).toFixed(2) : 0
-                    };
-                }
-
-                return filtered;
-            };
-
-            const displayData = applyFilters(processedData);
-
-            const exportData = () => {
-                try {
-                    if (!displayData) {
-                        showNotification('error', 'No data to export');
-                        return;
-                    }
-                    
-                    const exportContent = {
-                        generated: new Date().toISOString(),
-                        dateRange: {
-                            from: filters.dateFrom || 'All',
-                            to: filters.dateTo || 'All'
-                        },
-                        kpis: displayData.kpis,
-                        dailyMetrics: displayData.dailyMetrics,
-                        productCOGS: productCOGS,
-                        extraExpenses: extraExpenses
-                    };
-                    
-                    const jsonString = JSON.stringify(exportContent, null, 2);
-                    const blob = new Blob([jsonString], { type: 'application/json' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `hydrict-dashboard-${new Date().toISOString().split('T')[0]}.json`;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                    
-                    showNotification('success', 'Data exported successfully!');
-                } catch (error) {
-                    showNotification('error', `Export failed: ${error.message}`);
-                }
-            };
-
-            const clearData = async () => {
-                if (confirm('Clear all data? This cannot be undone.')) {
-                    setData({ grossSales: [], orders: [], adSpend: [], settlements: [] });
-                    setFiles({ shopifyGross: null, shopifyOrders: null, meta: null });
-                    setSettlementFiles([]);
-                    setProductCOGS([]);
-                    setExtraExpenses([]);
-                    try {
-                        await storage.delete('hydrict-dashboard-v4');
-                        showNotification('success', 'All data cleared');
-                    } catch (error) {
-                        showNotification('error', 'Error clearing storage');
-                    }
-                }
-            };
-
-            const setQuickFilter = (days) => {
-                const today = new Date();
-                const fromDate = new Date(today);
-                fromDate.setDate(today.getDate() - days);
-                
-                setFilters({
-                    dateFrom: fromDate.toISOString().split('T')[0],
-                    dateTo: today.toISOString().split('T')[0]
-                });
-                showNotification('success', `Showing last ${days} days`);
-            };
-
-            // Render function continues with your full JSX...
-            // Due to length, I'll provide the complete file separately
-            
-            return React.createElement('div', { className: 'min-h-screen bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900 p-4 md:p-6' },
-                // Notification banner
-                notification.show && React.createElement('div', {
-                    className: 'fixed top-4 left-1/2 transform -translate-x-1/2 z-50 animate-fade-in-down'
-                },
-                    React.createElement('div', {
-                        className: `flex items-center gap-3 px-6 py-4 rounded-xl shadow-2xl backdrop-blur-sm ${
-                            notification.type === 'success' ? 'bg-green-500 text-white' :
-                            notification.type === 'error' ? 'bg-red-500 text-white' :
-                            'bg-blue-500 text-white'
-                        }`
-                    },
-                        notification.type === 'success' && React.createElement(Icon, { icon: CheckCircle, size: 24 }),
-                        notification.type === 'error' && React.createElement(Icon, { icon: XCircle, size: 24 }),
-                        notification.type === 'info' && React.createElement(Icon, { icon: AlertCircle, size: 24 }),
-                        React.createElement('span', { className: 'font-semibold' }, notification.message),
-                        React.createElement('button', {
-                            onClick: () => setNotification({ show: false, type: '', message: '' }),
-                            className: 'ml-4 hover:bg-white/20 p-1 rounded'
-                        }, React.createElement(Icon, { icon: X, size: 18 }))
-                    )
-                ),
-                
-                // Main dashboard content
-                React.createElement('div', { className: 'max-w-7xl mx-auto' },
-                    React.createElement('div', { className: 'bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl p-6 mb-6' },
-                        React.createElement('h1', { className: 'text-4xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent' },
-                            'Hydrict Sales Dashboard'
-                        ),
-                        React.createElement('p', { className: 'text-gray-600 mt-2' }, 'Standalone Version - Works Offline')
-                    ),
-                    
-                    !displayData && React.createElement('div', { className: 'bg-white/95 rounded-2xl shadow-2xl p-8 text-center' },
-                        React.createElement('div', { className: 'p-4 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full w-20 h-20 mx-auto mb-6 flex items-center justify-center' },
-                            React.createElement(Icon, { icon: Upload, size: 40, color: 'white' })
-                        ),
-                        React.createElement('h2', { className: 'text-3xl font-bold text-gray-800 mb-3' }, 'Get Started'),
-                        React.createElement('p', { className: 'text-gray-600 mb-6 text-lg' }, 'Upload your files to begin')
-                    )
-                )
-            );
-        };
-
-        // Render the app
-        const root = ReactDOM.createRoot(document.getElementById('root'));
-        root.render(React.createElement(HydrictDashboard));
-    </script>
-    
-    <!-- Babel Standalone for JSX -->
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 </body>
 </html>
